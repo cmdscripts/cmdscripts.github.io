@@ -1,0 +1,555 @@
+<!doctype html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>felix@arch: ~</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;700&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#070914; --term:rgba(13,15,24,.5); --bar:rgba(24,27,40,.6);
+    --fg:#c8d3f5; --dim:#6b7599; --green:#9ece6a; --blue:#7aa2f7; --purple:#bb9af7;
+    --cyan:#7dcfff; --red:#f7768e; --yellow:#e0af68; --border:rgba(122,162,247,.18);
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html,body{height:100%}
+  body{background:var(--bg);color:var(--fg);font:14px/1.55 'JetBrains Mono',ui-monospace,Consolas,monospace;overflow:hidden;text-transform:lowercase}
+  #sky{position:fixed;inset:0;width:100%;height:100%;display:block}
+  /* Hintergrundbild: img/bg-hd.jpg, img/bg-2k.jpg, img/bg-4k.jpg – passende Größe wählt das Script */
+  #photo{position:fixed;inset:0;background:center/cover no-repeat;opacity:0;transition:opacity .8s ease}
+  #photo::after{content:"";position:absolute;inset:0;background:radial-gradient(ellipse at center,transparent 40%,rgba(0,0,0,.45))}
+  body.has-photo #photo{opacity:1}
+
+  /* ---------- Terminal-Fenster ---------- */
+  #win{position:fixed;left:50%;top:50%;transform:translate(-50%,-48%);width:min(880px,calc(100% - 32px));height:min(560px,calc(100% - 110px));
+    background:var(--term);backdrop-filter:blur(5px) saturate(1.2);text-shadow:0 1px 2px rgba(0,0,0,.6);border:1px solid var(--border);border-radius:10px;
+    box-shadow:0 30px 80px rgba(0,0,0,.55),0 0 0 1px rgba(0,0,0,.4);display:flex;flex-direction:column;overflow:hidden;
+    transition:all .25s ease;z-index:4}
+  /* ---------- Aufrufzähler oben links ---------- */
+  #views{position:fixed;top:16px;left:16px;z-index:5;display:flex;align-items:center;gap:8px;padding:5px 12px;font-size:13px;
+    background:var(--term);backdrop-filter:blur(5px);border:1px solid var(--border);border-radius:8px;color:var(--fg);text-shadow:0 1px 2px rgba(0,0,0,.6)}
+  #views svg{color:var(--cyan)}
+
+  /* ---------- Minispiel rechts (nur auf breiten Bildschirmen) ---------- */
+  #game{position:fixed;right:24px;top:50%;transform:translateY(-50%);width:320px;display:none;z-index:3;outline:none;
+    background:var(--term);backdrop-filter:blur(5px) saturate(1.2);border:1px solid var(--border);border-radius:10px;
+    box-shadow:0 20px 60px rgba(0,0,0,.5);overflow:hidden}
+  #game .titlebar{height:30px}
+  #game:focus{border-color:rgba(122,162,247,.5)}
+  #gameCv{display:block;width:320px;height:170px;cursor:pointer}
+  @media (min-width:1300px){ #game{display:block} }
+  @media (min-width:1300px) and (max-width:1760px){ #win{left:calc((100% - 344px) / 2)} }
+  #win.max{left:50%;width:100%;height:100%;top:0;transform:translate(-50%,0);border-radius:0}
+  #win.closed{opacity:0;transform:translate(-50%,-40%) scale(.96);pointer-events:none}
+  .titlebar{height:36px;flex:none;display:flex;align-items:center;justify-content:center;position:relative;background:var(--bar);
+    border-bottom:1px solid var(--border);font-size:12px;color:var(--dim);user-select:none}
+  /* Nur Optik: Ampel-Punkte wie bei macOS */
+  .dots{position:absolute;left:14px;display:flex;gap:8px}
+  .dots i{width:12px;height:12px;border-radius:50%;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.25)}
+  .dots .r{background:#ff5f57}.dots .y{background:#febc2e}.dots .g{background:#28c840}
+  #term{flex:1;overflow-y:auto;padding:14px 16px 18px;cursor:text}
+  #term::-webkit-scrollbar{width:8px}#term::-webkit-scrollbar-thumb{background:rgba(255,255,255,.1);border-radius:4px}
+  .line{white-space:pre-wrap;word-break:break-word}
+  .p-user{color:var(--green);font-weight:700}.p-path{color:var(--blue);font-weight:700}
+  .row{display:flex}
+  /* Vorschläge: grauer Rest im Eingabefeld + Liste darunter */
+  .inwrap{position:relative;flex:1;min-width:0}
+  #ghost{position:absolute;inset:0;pointer-events:none;white-space:pre;overflow:hidden;color:var(--dim)}
+  #gTyped{visibility:hidden}
+  #sugg{display:flex;flex-wrap:wrap;gap:6px;margin-top:6px}
+  #sugg:empty{display:none}
+  #sugg span{padding:0 8px;border:1px solid var(--border);border-radius:4px;color:var(--dim);font-size:.9em;cursor:pointer;background:rgba(0,0,0,.25)}
+  #sugg span:hover{color:var(--fg)}
+  #sugg span.sel{background:var(--blue);border-color:var(--blue);color:#0b0d16;text-shadow:none}
+  #cmd{width:100%;position:relative;background:none;border:0;outline:0;color:var(--fg);font:inherit;caret-color:var(--purple);min-width:0}
+  .c-blue{color:var(--blue)}.c-green{color:var(--green)}.c-purple{color:var(--purple)}.c-cyan{color:var(--cyan)}
+  .c-red{color:var(--red)}.c-yellow{color:var(--yellow)}.c-dim{color:var(--dim)}.b{font-weight:700}
+  a{color:var(--cyan);text-decoration:none;border-bottom:1px dashed currentColor}a:hover{color:var(--purple)}
+  .neo{display:flex;gap:28px;flex-wrap:wrap}
+  .palette span{display:inline-block;width:22px;height:12px;margin-right:2px}
+  .bar{display:inline-block;width:150px;height:8px;background:rgba(255,255,255,.08);border-radius:4px;vertical-align:middle;overflow:hidden}
+  .bar i{display:block;height:100%;background:linear-gradient(90deg,var(--blue),var(--purple))}
+
+  /* ---------- Dock (zum Wieder-Öffnen) ---------- */
+  #dock{position:fixed;bottom:14px;left:50%;transform:translateX(-50%);display:flex;gap:10px;padding:8px 12px;
+    background:rgba(10,12,20,.55);backdrop-filter:blur(10px);border:1px solid var(--border);border-radius:12px;z-index:3}
+  #dock button{width:40px;height:40px;border-radius:9px;border:0;background:#1b1f30;color:var(--green);font:700 15px inherit;cursor:pointer;position:relative}
+  #dock button:hover{background:#262b42}
+  #dock button.run::after{content:"";position:absolute;bottom:-5px;left:50%;width:4px;height:4px;margin-left:-2px;border-radius:50%;background:var(--blue)}
+
+  @media (max-width:600px){
+    body{font-size:12px}
+    #win{height:calc(100% - 100px)}
+    .bar{width:90px}
+  }
+</style>
+</head>
+<body>
+<canvas id="sky"></canvas>
+<div id="photo"></div>
+
+
+<div id="win">
+  <div class="titlebar">
+    <div class="dots" aria-hidden="true"><i class="r"></i><i class="y"></i><i class="g"></i></div>
+    <span id="wintitle">felix@arch: ~</span>
+  </div>
+  <div id="term">
+    <div id="out"></div>
+    <div class="row" id="inputrow"><span id="prompt"></span>&nbsp;<div class="inwrap"><div id="ghost" aria-hidden="true"><span id="gTyped"></span><span id="gRest"></span></div><input id="cmd" autocomplete="off" spellcheck="false" autocapitalize="off" aria-label="Befehl eingeben"></div></div>
+    <div id="sugg"></div>
+  </div>
+</div>
+
+<div id="views" title="aufrufe">
+  <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path d="M1.5 12S5.5 4.5 12 4.5 22.5 12 22.5 12 18.5 19.5 12 19.5 1.5 12 1.5 12z" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round"/><circle cx="12" cy="12" r="3.2" fill="currentColor"/></svg>
+  <span id="viewCount">…</span>
+</div>
+
+<div id="game" tabindex="0" aria-label="Minispiel: Leertaste oder Klick zum Springen">
+  <div class="titlebar">
+    <div class="dots" aria-hidden="true"><i class="r"></i><i class="y"></i><i class="g"></i></div>
+    <span>cursor-run</span>
+  </div>
+  <canvas id="gameCv"></canvas>
+</div>
+
+<div id="dock"><button id="dockTerm" class="run" title="Terminal">&gt;_</button></div>
+
+<script>
+/* =====================================================================
+   HIER DEINE INFOS EINTRAGEN
+   ===================================================================== */
+const CONFIG = {
+  user: "felix",
+  host: "arch",
+  name: "Felix",
+  location: "deutschland, hamburg",
+  about: [
+    "Hey! Ich bin Felix.",
+    "Ich programmiere Scripts, Tools und Webseiten.",
+    "Am liebsten dunkel, schnell und ohne unnötigen Kram.",
+  ],
+  // Zahl = Balken in %, Text = wird statt Balken angezeigt
+  skills: [
+    ["Lua", 90], ["Python", 75], ["HTML / CSS", 85], ["JavaScript", 80],
+    ["C#", 65], ["C++", 55], ["Design / UI", "nur ai generated"],
+  ],
+  projects: [
+    // [Name, Beschreibung, Link]
+    ["cmdPatrolbag", "Taschen-System: Taschen holen, als Item tragen, als eigenes Lager öffnen · ★10", "https://github.com/cmdscripts/cmdPatrolbag"],
+    ["cmdSearchTrash", "Mülltonnen durchsuchen und Items finden, auf gute Performance getrimmt", "https://github.com/cmdscripts/cmdSearchTrash"],
+    ["qbx-itemspawner", "Einfacher Item-Spawner für QBox", "https://github.com/cmdscripts/qbx-itemspawner"],
+    ["rosev", "Server-Basis mit eigenen Resourcen", "https://github.com/cmdscripts/rosev"],
+  ],
+  contact: [
+    ["GitHub", "https://github.com/cmdscripts"],
+    ["Discord", "cmdde"],
+  ],
+};
+/* ===================================================================== */
+
+const $ = s => document.querySelector(s);
+const out = $("#out"), cmd = $("#cmd"), term = $("#term"), win = $("#win");
+const esc = s => String(s).replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+let cwd = "~";
+const promptHTML = () => `<span class="p-user">${CONFIG.user}@${CONFIG.host}</span><span class="c-dim">:</span><span class="p-path">${cwd}</span><span class="c-dim">$</span>`;
+const setPrompt = () => { $("#prompt").innerHTML = promptHTML(); $("#wintitle").textContent = `${CONFIG.user}@${CONFIG.host}: ${cwd}`; };
+function print(html = "", cls = "") { const d = document.createElement("div"); d.className = "line " + cls; d.innerHTML = html; out.appendChild(d); }
+const scroll = () => term.scrollTop = term.scrollHeight;
+
+/* ---------- Dateisystem (fake) ---------- */
+const FS = {
+  "about.txt": () => CONFIG.about.join("\n"),
+  "skills.txt": () => CONFIG.skills.map(([s]) => "- " + s).join("\n"),
+  "kontakt.txt": () => CONFIG.contact.map(([k, v]) => `${k}: ${v.replace(/^mailto:/, "")}`).join("\n"),
+  "projekte/": null,
+};
+
+const COMMANDS = {
+  help: () => {
+    const list = [
+      ["about", "wer ich bin"], ["skills", "was ich kann"], ["projects", "woran ich arbeite"],
+      ["contact", "wie du mich erreichst"], ["neofetch", "Systeminfo"], ["ls / cat", "Dateien ansehen"],
+      ["whoami", ""], ["date", ""], ["theme", "Farbakzent wechseln"], ["clear", "Bildschirm leeren"],
+    ];
+    print('<span class="c-dim">Verfügbare Befehle:</span>');
+    list.forEach(([c, d]) => print(`  <span class="c-green">${c.padEnd(10)}</span> <span class="c-dim">${d}</span>`));
+    print('<span class="c-dim">Tipp: ↑/↓ für Verlauf, Tab zum Vervollständigen.</span>');
+  },
+  about: () => { print(`<span class="c-purple b">${esc(CONFIG.name)}</span>`); CONFIG.about.forEach(l => print(esc(l))); },
+  whoami: () => print(esc(CONFIG.user)),
+  skills: () => CONFIG.skills.forEach(([s, v]) => print(`  ${esc(s).padEnd(14)} ` + (typeof v === "number"
+    ? `<span class="bar"><i style="width:${v}%"></i></span>`
+    : `<span class="c-yellow">${esc(v)}</span>`))),
+  projects: () => {
+    CONFIG.projects.forEach(([n, d, url]) => print(`  ${url ? `<a class="c-cyan b" href="${esc(url)}" target="_blank" rel="noopener">${esc(n)}</a>` : `<span class="c-cyan b">${esc(n)}</span>`}\n    <span class="c-dim">${esc(d)}</span>`));
+    print(`\n  <span class="c-dim">mehr auf</span> <a href="https://github.com/cmdscripts" target="_blank" rel="noopener">github.com/cmdscripts</a>`);
+  },
+  contact: () => CONFIG.contact.forEach(([k, v]) => {
+    const link = /^(https?:|mailto:)/.test(v) ? `<a href="${esc(v)}" target="_blank" rel="noopener">${esc(v.replace(/^mailto:|^https?:\/\//, ""))}</a>` : esc(v);
+    print(`  <span class="c-yellow">${k.padEnd(8)}</span> ${link}`);
+  }),
+  ls: (a) => {
+    if (cwd === "~/projekte" || a[0] === "projekte") return print(CONFIG.projects.map(p => `<span class="c-cyan">${esc(p[0].toLowerCase().replace(/\s+/g, "-"))}</span>`).join("  "));
+    print(Object.keys(FS).map(f => f.endsWith("/") ? `<span class="c-blue b">${f}</span>` : f).join("  "));
+  },
+  cat: (a) => {
+    if (!a[0]) return print("cat: Datei fehlt", "c-red");
+    const f = FS[a[0]];
+    if (typeof f === "function") print(esc(f()));
+    else if (a[0] in FS) print(`cat: ${esc(a[0])}: Ist ein Verzeichnis`, "c-red");
+    else print(`cat: ${esc(a[0])}: Datei oder Verzeichnis nicht gefunden`, "c-red");
+  },
+  cd: (a) => {
+    const t = (a[0] || "~").replace(/\/$/, "");
+    if (t === "~" || t === ".." || t === "/") cwd = "~";
+    else if (t === "projekte" && cwd === "~") cwd = "~/projekte";
+    else return print(`cd: ${esc(t)}: Datei oder Verzeichnis nicht gefunden`, "c-red");
+    setPrompt();
+  },
+  pwd: () => print(cwd.replace("~", "/home/" + CONFIG.user)),
+  date: () => print(new Date().toLocaleString("de-DE", { dateStyle: "full", timeStyle: "medium" })),
+  echo: (a) => print(esc(a.join(" "))),
+  clear: () => out.innerHTML = "",
+  sudo: () => print(`${esc(CONFIG.user)} ist nicht in der sudoers-Datei. Dieser Vorfall wird gemeldet. 😉`, "c-red"),
+  exit: () => closeWin(),
+  neofetch: () => {
+    const logo = [
+      "        .--.       ", "       |o_o |      ", "       |:_/ |      ", "      //   \\ \\     ",
+      "     (|     | )    ", "    /'\\_   _/`\\    ", "    \\___)=(___/    ",
+    ];
+    const info = [
+      `<span class="c-green b">${CONFIG.user}</span>@<span class="c-green b">${CONFIG.host}</span>`,
+      `<span class="c-dim">${"-".repeat((CONFIG.user + CONFIG.host).length + 1)}</span>`,
+      `<span class="c-blue b">Name</span>: ${esc(CONFIG.name)}`,
+      `<span class="c-blue b">Ort</span>: ${esc(CONFIG.location)}`,
+      "",
+      `<span class="palette">${["#f7768e","#e0af68","#9ece6a","#7dcfff","#7aa2f7","#bb9af7","#c8d3f5"].map(c => `<span style="background:${c}"></span>`).join("")}</span>`,
+    ];
+    print(`<div class="neo"><span class="c-cyan">${esc(logo.join("\n"))}</span><span>${info.join("\n")}</span></div>`);
+  },
+  theme: () => {
+    const sets = [["#7aa2f7","#bb9af7"],["#9ece6a","#7dcfff"],["#f7768e","#e0af68"],["#bb9af7","#f7768e"]];
+    themeIdx = (themeIdx + 1) % sets.length;
+    document.documentElement.style.setProperty("--blue", sets[themeIdx][0]);
+    document.documentElement.style.setProperty("--purple", sets[themeIdx][1]);
+    print("Akzentfarbe gewechselt.", "c-dim");
+  },
+};
+let themeIdx = 0;
+COMMANDS.projekte = COMMANDS.projects; COMMANDS.kontakt = COMMANDS.contact; COMMANDS.hilfe = COMMANDS.help;
+
+/* ---------- Eingabe ---------- */
+const hist = []; let hIdx = 0;
+function run(line) {
+  print(`${promptHTML()} ${esc(line)}`);
+  const [c, ...args] = line.trim().split(/\s+/);
+  if (!c) return;
+  hist.push(line); hIdx = hist.length;
+  const fn = COMMANDS[c.toLowerCase()];
+  fn ? fn(args) : print(`bash: ${esc(c)}: Befehl nicht gefunden – probier <span class="c-green">help</span>`, "c-red");
+}
+/* ---------- Vorschläge & Tab-Vervollständigung ---------- */
+const ALIASES = ["projekte", "kontakt", "hilfe"];
+const MAIN = Object.keys(COMMANDS).filter(k => !ALIASES.includes(k));
+let matches = [], sel = 0;
+function candidates(v) {
+  const parts = v.toLowerCase().split(" ");
+  if (parts.length === 1) return parts[0] ? MAIN.filter(k => k.startsWith(parts[0])) : [];
+  if (parts.length === 2) {
+    const pool = { cat: Object.keys(FS).filter(f => !f.endsWith("/")), cd: ["projekte"], ls: ["projekte"] }[parts[0]];
+    if (pool) return pool.filter(f => f.startsWith(parts[1])).map(f => parts[0] + " " + f);
+  }
+  return [];
+}
+function renderSugg() {
+  const v = cmd.value, m = matches[sel] || "";
+  $("#gTyped").textContent = v;
+  $("#gRest").textContent = m.startsWith(v.toLowerCase()) ? m.slice(v.length) : "";
+  const show = matches.length > 1 || (matches.length === 1 && matches[0] !== v.toLowerCase());
+  $("#sugg").innerHTML = show ? matches.map((x, i) => `<span class="${i === sel ? "sel" : ""}" data-v="${esc(x)}">${esc(x.split(" ").pop())}</span>`).join("") : "";
+}
+function updateSugg() { matches = candidates(cmd.value); sel = 0; renderSugg(); }
+function clearSugg() { matches = []; renderSugg(); }
+cmd.addEventListener("input", updateSugg);
+$("#sugg").addEventListener("click", e => {
+  const s = e.target.closest("span"); if (!s) return;
+  cmd.value = s.dataset.v; clearSugg(); cmd.focus();
+});
+
+cmd.addEventListener("keydown", e => {
+  if (e.key === "Enter") { run(cmd.value); cmd.value = ""; clearSugg(); scroll(); }
+  else if (e.key === "ArrowUp") { if (hIdx > 0) cmd.value = hist[--hIdx]; clearSugg(); e.preventDefault(); }
+  else if (e.key === "ArrowDown") { hIdx < hist.length - 1 ? cmd.value = hist[++hIdx] : (hIdx = hist.length, cmd.value = ""); clearSugg(); e.preventDefault(); }
+  else if (e.key === "Tab") {
+    e.preventDefault();
+    if (!matches.length) return;
+    // 1. Tab übernimmt den Vorschlag, jedes weitere Tab springt zum nächsten
+    if (cmd.value.toLowerCase() === matches[sel] && matches.length > 1) sel = (sel + (e.shiftKey ? matches.length - 1 : 1)) % matches.length;
+    cmd.value = matches[sel];
+    renderSugg(); scroll();
+  }
+  else if (e.key === "ArrowRight" && cmd.selectionStart === cmd.value.length && $("#gRest").textContent) {
+    e.preventDefault(); cmd.value = matches[sel]; clearSugg();
+  }
+  else if (e.key === "Escape") clearSugg();
+  else if (e.key === "l" && e.ctrlKey) { e.preventDefault(); out.innerHTML = ""; }
+});
+term.addEventListener("click", () => { if (!getSelection().toString()) cmd.focus(); });
+
+/* ---------- Fensterknöpfe ---------- */
+function closeWin() { win.classList.add("closed"); $("#dockTerm").classList.remove("run"); }
+function openWin() { win.classList.remove("closed"); $("#dockTerm").classList.add("run"); setTimeout(() => cmd.focus(), 260); }
+$("#dockTerm").onclick = () => win.classList.contains("closed") ? openWin() : closeWin();
+$(".titlebar").ondblclick = () => win.classList.toggle("max");
+
+
+/* ---------- Boot: tippt "neofetch" automatisch ---------- */
+setPrompt();
+print(`<span class="c-dim">Last login: ${new Date().toLocaleString("de-DE")} on tty1</span>`);
+(async () => {
+  const sleep = ms => new Promise(r => setTimeout(r, ms));
+  await sleep(500);
+  for (const ch of "neofetch") { cmd.value += ch; await sleep(70 + Math.random() * 60); }
+  await sleep(250); run(cmd.value); cmd.value = "";
+  print("");
+  print(`Willkommen! Tippe <span class="c-green b">help</span>, um alle Befehle zu sehen.`);
+  scroll(); cmd.focus();
+})();
+
+/* =====================================================================
+   AUFRUFZÄHLER (kostenloser Dienst abacus.jasoncameron.dev, ohne Anmeldung)
+   - zählt jeden Besuch einmal pro Browser-Sitzung (Neuladen zählt nicht)
+   - auf deinem PC (localhost / Datei) wird nur angezeigt, nicht gezählt
+   ===================================================================== */
+(async () => {
+  const NS = "terminal-about-9f776a308b7d", KEY = "views";
+  const el = $("#viewCount");
+  const local = location.protocol === "file:" || /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname);
+  let counted = false;
+  try { counted = sessionStorage.getItem("viewCounted") === "1"; } catch (e) {}
+  const action = local || counted ? "get" : "hit";
+  try {
+    const r = await fetch(`https://abacus.jasoncameron.dev/${action}/${NS}/${KEY}`);
+    const data = await r.json();
+    el.textContent = (data.value ?? 0).toLocaleString("de-DE");
+    if (action === "hit") try { sessionStorage.setItem("viewCounted", "1"); } catch (e) {}
+  } catch (e) { el.textContent = "–"; }
+})();
+
+/* =====================================================================
+   MINISPIEL "cursor-run": der Cursor springt über Code-Fehler
+   Klick oder Leertaste = starten / springen
+   ===================================================================== */
+(() => {
+  const box = $("#game"), cv = $("#gameCv"), g = cv.getContext("2d");
+  const W = 320, H = 170, GROUND = 138, GLYPHS = ["{}", "</>", ";;", "#!", "[]", "&&"];
+  const d = Math.min(devicePixelRatio || 1, 2);
+  cv.width = W * d; cv.height = H * d; g.setTransform(d, 0, 0, d, 0, 0);
+  const FONT = "bold 15px 'JetBrains Mono', monospace";
+  let state = "idle", p, obs, dots, speed, score, spawnIn, last = 0, groundOff = 0, hi = 0;
+  try { hi = +localStorage.getItem("cursor-run-hi") || 0; } catch (e) {}
+
+  function reset() {
+    p = { x: 34, y: GROUND - 18, w: 12, h: 18, vy: 0 };
+    obs = []; speed = 170; score = 0; spawnIn = 1;
+    dots = Array.from({ length: 16 }, () => ({ x: Math.random() * W, y: 14 + Math.random() * 100 }));
+  }
+  reset();
+
+  const onGround = () => p.y >= GROUND - p.h - .5;
+  function press() {
+    if (state === "run") { if (onGround()) p.vy = -390; return; }
+    if (state !== "paused") reset();
+    state = "run"; last = performance.now(); requestAnimationFrame(loop);
+  }
+
+  function update(dt) {
+    speed += 5 * dt; score += speed * dt / 12;
+    p.vy += 1150 * dt; p.y += p.vy * dt;
+    if (p.y > GROUND - p.h) { p.y = GROUND - p.h; p.vy = 0; }
+    spawnIn -= dt;
+    if (spawnIn <= 0) {
+      g.font = FONT;
+      const t = GLYPHS[Math.floor(Math.random() * GLYPHS.length)];
+      const tall = score > 40 && Math.random() < .3;
+      obs.push({ x: W + 10, t, w: g.measureText(t).width, h: tall ? 30 : 15, tall });
+      spawnIn = .65 + Math.random() * .9;
+    }
+    for (const o of obs) o.x -= speed * dt;
+    obs = obs.filter(o => o.x + o.w > -5);
+    for (const s of dots) { s.x -= speed * .15 * dt; if (s.x < 0) s.x += W; }
+    groundOff = (groundOff + speed * dt) % 12;
+    for (const o of obs) {
+      if (p.x + 2 < o.x + o.w && p.x + p.w - 2 > o.x && p.y + p.h - 2 > GROUND - o.h) {
+        state = "dead";
+        if (score > hi) { hi = Math.floor(score); try { localStorage.setItem("cursor-run-hi", hi); } catch (e) {} }
+      }
+    }
+  }
+
+  function draw() {
+    const cs = getComputedStyle(document.documentElement), v = n => cs.getPropertyValue(n).trim();
+    g.clearRect(0, 0, W, H);
+    g.fillStyle = "rgba(255,255,255,.25)";
+    for (const s of dots) g.fillRect(s.x, s.y, 1.5, 1.5);
+    // Boden
+    g.strokeStyle = v("--dim"); g.lineWidth = 1; g.setLineDash([6, 6]); g.lineDashOffset = groundOff;
+    g.beginPath(); g.moveTo(0, GROUND + .5); g.lineTo(W, GROUND + .5); g.stroke(); g.setLineDash([]);
+    // Spieler: ein Block-Cursor mit Augen
+    const blink = state !== "run" && Math.floor(performance.now() / 500) % 2;
+    g.fillStyle = v("--green"); g.globalAlpha = blink ? .5 : 1;
+    g.fillRect(p.x, p.y, p.w, p.h); g.globalAlpha = 1;
+    g.fillStyle = "#0b0d16";
+    if (state === "dead") { g.font = "bold 7px monospace"; g.fillText("x x", p.x + 1, p.y + 7); }
+    else { g.fillRect(p.x + 3, p.y + 4, 2, 3); g.fillRect(p.x + 8, p.y + 4, 2, 3); }
+    if (state === "run" && onGround()) { g.fillStyle = v("--green"); g.fillRect(p.x + (Math.floor(score) % 2 ? 1 : 7), p.y + p.h, 4, 2); }
+    // Hindernisse
+    g.font = FONT; g.textBaseline = "alphabetic";
+    for (const o of obs) {
+      g.fillStyle = v("--red"); g.fillText(o.t, o.x, GROUND - 2);
+      if (o.tall) { g.fillStyle = v("--yellow"); g.fillText(o.t, o.x, GROUND - 17); }
+    }
+    // Punkte
+    g.font = "11px 'JetBrains Mono', monospace"; g.textAlign = "right"; g.fillStyle = v("--dim");
+    g.fillText(`hi ${String(hi).padStart(5, "0")}  ${String(Math.floor(score)).padStart(5, "0")}`, W - 10, 18);
+    g.textAlign = "left";
+    // Hinweise
+    const msg = { idle: ["cursor-run", "klick oder leertaste zum starten"],
+                  dead: ["segfault!", "klick oder leertaste für neustart"],
+                  paused: ["pausiert", "klick zum weiterspielen"] }[state];
+    if (msg) {
+      g.textAlign = "center";
+      g.fillStyle = state === "dead" ? v("--red") : v("--fg"); g.font = "bold 14px 'JetBrains Mono', monospace";
+      g.fillText(msg[0], W / 2, 62);
+      g.fillStyle = v("--dim"); g.font = "11px 'JetBrains Mono', monospace";
+      g.fillText(msg[1], W / 2, 82);
+      g.textAlign = "left";
+    }
+  }
+
+  function loop(t) {
+    if (state !== "run") return draw();
+    update(Math.min((t - last) / 1000, .05)); last = t;
+    draw();
+    if (state === "run") requestAnimationFrame(loop);
+  }
+
+  cv.addEventListener("pointerdown", e => { e.preventDefault(); box.focus(); press(); });
+  box.addEventListener("keydown", e => {
+    if (e.key === " " || e.key === "ArrowUp" || e.key === "w") { e.preventDefault(); press(); }
+  });
+  box.addEventListener("blur", () => { if (state === "run") { state = "paused"; draw(); } });
+  // Blinkender Cursor im Startbild
+  setInterval(() => { if (state !== "run") draw(); }, 500);
+  (document.fonts ? document.fonts.ready : Promise.resolve()).then(draw);
+})();
+
+/* =====================================================================
+   HINTERGRUND: Nachthimmel mit Sternen, Polarlicht & Bergen (Canvas)
+   ===================================================================== */
+/* Passendes Bild je nach Bildschirmgröße (inkl. Retina/Skalierung) laden.
+   Bis es da ist (oder falls es fehlt), läuft der gezeichnete Himmel. */
+function pickBg() {
+  const px = Math.max(screen.width, screen.height) * (devicePixelRatio || 1);
+  return px > 2560 ? "img/bg-4k.jpg" : px > 1920 ? "img/bg-2k.jpg" : "img/bg-hd.jpg";
+}
+const img = new Image();
+img.onload = () => { $("#photo").style.backgroundImage = `url(${img.src})`; document.body.classList.add("has-photo"); };
+img.src = pickBg();
+
+const cv = $("#sky"), cx = cv.getContext("2d");
+let W, H, DPR, stars = [], base, front, shoot = null;
+function rnd(seed) { return () => (seed = (seed * 16807) % 2147483647) / 2147483647; }
+
+function build() {
+  DPR = Math.min(devicePixelRatio || 1, 2);
+  W = innerWidth; H = innerHeight;
+  cv.width = W * DPR; cv.height = H * DPR; cx.setTransform(DPR, 0, 0, DPR, 0, 0);
+
+  // Himmel + Mond + Polarlicht
+  base = document.createElement("canvas"); base.width = W * DPR; base.height = H * DPR;
+  const b = base.getContext("2d"); b.scale(DPR, DPR);
+  const g = b.createLinearGradient(0, 0, 0, H);
+  g.addColorStop(0, "#04050d"); g.addColorStop(.45, "#0d1230"); g.addColorStop(.75, "#2a1f4a"); g.addColorStop(1, "#4a2b55");
+  b.fillStyle = g; b.fillRect(0, 0, W, H);
+  b.globalCompositeOperation = "lighter";
+  [[.25, .32, "rgba(80,255,180,.10)"], [.55, .26, "rgba(90,200,255,.08)"], [.78, .34, "rgba(190,120,255,.09)"]].forEach(([x, y, c]) => {
+    const r = b.createRadialGradient(W * x, H * y, 0, W * x, H * y, Math.max(W, H) * .38);
+    r.addColorStop(0, c); r.addColorStop(1, "transparent");
+    b.save(); b.translate(W * x, H * y); b.scale(1.8, .55); b.translate(-W * x, -H * y);
+    b.fillStyle = r; b.fillRect(0, 0, W, H); b.restore();
+  });
+  const mx = W * .82, my = H * .18, mr = Math.max(26, Math.min(W, H) * .045);
+  const halo = b.createRadialGradient(mx, my, 0, mx, my, mr * 6);
+  halo.addColorStop(0, "rgba(255,240,220,.25)"); halo.addColorStop(1, "transparent");
+  b.fillStyle = halo; b.fillRect(0, 0, W, H);
+  b.globalCompositeOperation = "source-over";
+  b.fillStyle = "#f4ecdf"; b.beginPath(); b.arc(mx, my, mr, 0, 7); b.fill();
+  b.fillStyle = "rgba(13,18,48,.92)"; b.beginPath(); b.arc(mx + mr * .38, my - mr * .2, mr * .92, 0, 7); b.fill();
+
+  // Sterne
+  const R = rnd(42); stars = [];
+  const n = Math.floor(W * H / 2600);
+  for (let i = 0; i < n; i++) stars.push({ x: R() * W, y: R() * H * .8, r: R() * 1.2 + .2, p: R() * 6.28, s: .5 + R() * 2 });
+
+  // Bergketten (hinten hell → vorne dunkel)
+  front = document.createElement("canvas"); front.width = W * DPR; front.height = H * DPR;
+  const f = front.getContext("2d"); f.scale(DPR, DPR);
+  const layers = [
+    [.58, .16, 11, ["#2d2a5c", "#1f1d45"]],
+    [.66, .13, 23, ["#1d1b40", "#141331"]],
+    [.75, .11, 37, ["#121029", "#0b0a1d"]],
+    [.86, .08, 51, ["#08071a", "#040310"]],
+  ];
+  layers.forEach(([by, amp, seed, [c1, c2]]) => {
+    const r = rnd(seed * 997), ph = [r() * 6, r() * 6, r() * 6, r() * 6];
+    f.beginPath(); f.moveTo(0, H);
+    for (let x = 0; x <= W; x += 4) {
+      const t = x / W;
+      const y = H * by - H * amp * (
+        .55 * Math.sin(t * 3.1 + ph[0]) + .28 * Math.sin(t * 7.3 + ph[1]) +
+        .12 * Math.abs(Math.sin(t * 17 + ph[2])) + .05 * Math.sin(t * 41 + ph[3]));
+      f.lineTo(x, y);
+    }
+    f.lineTo(W, H); f.closePath();
+    const lg = f.createLinearGradient(0, H * (by - amp), 0, H);
+    lg.addColorStop(0, c1); lg.addColorStop(1, c2);
+    f.fillStyle = lg; f.fill();
+  });
+  // leichter Nebel im Tal
+  const fog = f.createLinearGradient(0, H * .6, 0, H);
+  fog.addColorStop(0, "transparent"); fog.addColorStop(.5, "rgba(120,100,180,.06)"); fog.addColorStop(1, "transparent");
+  f.fillStyle = fog; f.fillRect(0, 0, W, H);
+}
+
+const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
+function frame(t) {
+  if (document.body.classList.contains("has-photo")) return;
+  cx.drawImage(base, 0, 0, W, H);
+  for (const s of stars) {
+    const a = still ? .8 : .45 + .55 * Math.sin(t / 1000 * s.s + s.p) ** 2;
+    cx.globalAlpha = a; cx.fillStyle = "#fff"; cx.beginPath(); cx.arc(s.x, s.y, s.r, 0, 7); cx.fill();
+  }
+  cx.globalAlpha = 1;
+  if (!still) {
+    if (!shoot && Math.random() < .004) shoot = { x: Math.random() * W * .7, y: Math.random() * H * .3, l: 0 };
+    if (shoot) {
+      shoot.l += 1;
+      const k = shoot.l * 9, x = shoot.x + k, y = shoot.y + k * .45;
+      const sg = cx.createLinearGradient(x - 90, y - 40, x, y);
+      sg.addColorStop(0, "transparent"); sg.addColorStop(1, "rgba(255,255,255,.9)");
+      cx.strokeStyle = sg; cx.lineWidth = 1.5; cx.beginPath(); cx.moveTo(x - 90, y - 40); cx.lineTo(x, y); cx.stroke();
+      if (shoot.l > 45) shoot = null;
+    }
+  }
+  cx.drawImage(front, 0, 0, W, H);
+  requestAnimationFrame(frame);
+}
+build(); requestAnimationFrame(frame);
+addEventListener("resize", () => { build(); });
+</script>
+</body>
+</html>
