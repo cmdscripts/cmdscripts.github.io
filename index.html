@@ -80,6 +80,21 @@
   #game .titlebar{height:30px}
   #game:focus{border-color:rgba(122,162,247,.5)}
   #gameCv{display:block;width:320px;height:170px;cursor:pointer}
+  #game .board{padding:8px 14px 12px;border-top:1px solid var(--border);font-size:12px}
+  #game .board h4{color:var(--dim);font-size:11px;font-weight:700;margin-bottom:4px}
+  #boardList{list-style:none}
+  #boardList li{display:flex;gap:8px;padding:1px 0}
+  #boardList li .r{color:var(--dim);width:18px}
+  #boardList li .n{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+  #boardList li .s{color:var(--cyan)}
+  #boardList li.new{color:var(--yellow)}#boardList li.new .s{color:var(--yellow)}
+  #boardList li.empty{color:var(--dim)}
+  #nameForm{display:none;gap:6px;margin-bottom:8px}
+  #nameForm.show{display:flex}
+  #nameIn{flex:1;min-width:0;background:rgba(0,0,0,.35);border:1px solid var(--border);border-radius:4px;color:var(--fg);
+    font:12px 'JetBrains Mono',monospace;padding:4px 7px;outline:none;text-transform:lowercase}
+  #nameIn:focus{border-color:var(--yellow)}
+  #nameForm button{background:var(--yellow);border:0;border-radius:4px;color:#0b0d16;font:700 12px 'JetBrains Mono',monospace;padding:0 12px;text-shadow:none}
   @media (min-width:1300px){ #game{display:block} }
   @media (min-width:1300px) and (max-width:1760px){ #win{left:calc((100% - 344px) / 2)} }
   #win.max{left:50%;width:100%;height:100%;top:0;transform:translate(-50%,0);border-radius:0}
@@ -185,6 +200,14 @@
     <span>cursor-run</span>
   </div>
   <canvas id="gameCv"></canvas>
+  <div class="board">
+    <form id="nameForm" autocomplete="off">
+      <input id="nameIn" maxlength="12" placeholder="dein name" aria-label="Name für das Scoreboard">
+      <button type="submit">ok</button>
+    </form>
+    <h4>top 5</h4>
+    <ol id="boardList"></ol>
+  </div>
 </div>
 
 <div id="dock">
@@ -237,6 +260,10 @@ const setPrompt = () => { $("#prompt").innerHTML = promptHTML(); $("#wintitle").
 function print(html = "", cls = "") { const d = document.createElement("div"); d.className = "line " + cls; d.innerHTML = html; out.appendChild(d); }
 const scroll = () => term.scrollTop = term.scrollHeight;
 
+/* ---------- Scores für cursor-run (nur in diesem Browser gespeichert) ---------- */
+function loadScores() { try { return JSON.parse(localStorage.getItem("cursor-run-scores")) || []; } catch (e) { return []; } }
+function saveScores(l) { try { localStorage.setItem("cursor-run-scores", JSON.stringify(l)); } catch (e) {} }
+
 /* ---------- Dateisystem (fake) ---------- */
 const FS = {
   "about.txt": () => CONFIG.about.join("\n"),
@@ -250,7 +277,7 @@ const COMMANDS = {
     const list = [
       ["about", "wer ich bin"], ["skills", "was ich kann"], ["projects", "woran ich arbeite"],
       ["contact", "wie du mich erreichst"], ["neofetch", "Systeminfo"], ["ls / cat", "Dateien ansehen"],
-      ["whoami", ""], ["date", ""], ["theme", "Farbakzent wechseln"], ["clear", "Bildschirm leeren"],
+      ["whoami", ""], ["date", ""], ["theme", "Farbakzent wechseln"], ["scores", "cursor-run bestenliste"], ["clear", "Bildschirm leeren"],
     ];
     print('<span class="c-dim">Verfügbare Befehle:</span>');
     list.forEach(([c, d]) => print(`  <span class="c-green">${c.padEnd(10)}</span> <span class="c-dim">${d}</span>`));
@@ -258,6 +285,12 @@ const COMMANDS = {
   },
   about: () => { print(`<span class="c-purple b">${esc(CONFIG.name)}</span>`); CONFIG.about.forEach(l => print(esc(l))); },
   whoami: () => print(esc(CONFIG.user)),
+  scores: () => {
+    const list = loadScores();
+    if (!list.length) return print("noch keine scores – spiel cursor-run rechts neben dem terminal.", "c-dim");
+    print('<span class="c-dim">cursor-run · top 10 (dieser browser)</span>');
+    list.forEach((x, i) => print(`  <span class="c-dim">${String(i + 1).padStart(2)}.</span> ${esc(x.n).padEnd(13)} <span class="c-cyan">${String(x.s).padStart(5, "0")}</span>`));
+  },
   skills: () => CONFIG.skills.forEach(([s, v]) => print(`  ${esc(s).padEnd(14)} ` + (typeof v === "number"
     ? `<span class="bar"><i style="width:${v}%"></i></span>`
     : `<span class="c-yellow">${esc(v)}</span>`))),
@@ -517,9 +550,10 @@ print(`<span class="c-dim">Last login: ${new Date().toLocaleString("de-DE")} on 
     for (const s of dots) { s.x -= speed * .15 * dt; if (s.x < 0) s.x += W; }
     groundOff = (groundOff + speed * dt) % 12;
     for (const o of obs) {
-      if (p.x + 2 < o.x + o.w && p.x + p.w - 2 > o.x && p.y + p.h - 2 > GROUND - o.h) {
+      if (state === "run" && p.x + 2 < o.x + o.w && p.x + p.w - 2 > o.x && p.y + p.h - 2 > GROUND - o.h) {
         state = "dead";
         if (score > hi) { hi = Math.floor(score); try { localStorage.setItem("cursor-run-hi", hi); } catch (e) {} }
+        onDeath(Math.floor(score));
       }
     }
   }
@@ -571,8 +605,41 @@ print(`<span class="c-dim">Last login: ${new Date().toLocaleString("de-DE")} on 
     if (state === "run") requestAnimationFrame(loop);
   }
 
+  /* ---------- Scoreboard (lokal im Browser) ---------- */
+  const form = $("#nameForm"), nameIn = $("#nameIn");
+  let pending = null, lastNew = -1;
+  function onDeath(s) {
+    const list = loadScores();
+    if (s > 0 && (list.length < 10 || s > list[list.length - 1].s)) {
+      pending = s;
+      try { nameIn.value = localStorage.getItem("cursor-run-name") || ""; } catch (e) {}
+      form.classList.add("show");
+      setTimeout(() => { nameIn.focus(); nameIn.select(); }, 50);
+    }
+  }
+  form.addEventListener("submit", e => {
+    e.preventDefault();
+    if (pending === null) return;
+    const n = (nameIn.value.trim() || "anonym").slice(0, 12);
+    try { localStorage.setItem("cursor-run-name", n); } catch (e) {}
+    const entry = { n, s: pending, d: Date.now() };
+    const list = [...loadScores(), entry].sort((a, b) => b.s - a.s).slice(0, 10);
+    saveScores(list);
+    lastNew = list.indexOf(entry);
+    pending = null; form.classList.remove("show");
+    renderBoard(); box.focus();
+  });
+  function renderBoard() {
+    const list = loadScores().slice(0, 5);
+    $("#boardList").innerHTML = list.length
+      ? list.map((x, i) => `<li class="${i === lastNew ? "new" : ""}"><span class="r">${i + 1}.</span><span class="n">${esc(x.n)}</span><span class="s">${String(x.s).padStart(5, "0")}</span></li>`).join("")
+      : `<li class="empty">noch keine einträge – spiel eine runde!</li>`;
+  }
+  renderBoard();
+
   cv.addEventListener("pointerdown", e => { e.preventDefault(); box.focus(); press(); });
   box.addEventListener("keydown", e => {
+    if (e.target === nameIn) return;
     if (e.key === " " || e.key === "ArrowUp" || e.key === "w") { e.preventDefault(); press(); }
   });
   box.addEventListener("blur", () => { if (state === "run") { state = "paused"; draw(); } });
